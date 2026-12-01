@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ตัวเลื่อนกำลังสองน้อยที่สุด (Least-Squares Sliders)</title>
+<style>
+/* Plan: a quiet instrument panel. Plot left, controls and numbers right, stacked on phones.
+   Tokens: paper, ink, line grid, blue data/line, red residuals, green for the smallest SSE reached. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #5d6679; --grid: #dde1e8;
+  --blue: #1f5fbf; --red: #c43b31; --green: #1d7a46; --soft: #eaf0fa;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181f; --panel: #1c222c; --ink: #e8ebf1; --muted: #9aa4b6; --grid: #323b4a;
+    --blue: #7db0ff; --red: #ff8a80; --green: #6fd39b; --soft: #243247; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --panel: #1c222c; --ink: #e8ebf1; --muted: #9aa4b6; --grid: #323b4a;
+  --blue: #7db0ff; --red: #ff8a80; --green: #6fd39b; --soft: #243247; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
+body { padding: 20px 16px 32px; line-height: 1.45; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; text-wrap: balance; }
+p.lead { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+.card + .card { margin-top: 16px; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+svg text.plabel { fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.ctl { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 4.2rem; gap: 10px; align-items: center; margin: 10px 0; }
+.ctl label { font-weight: 600; }
+.ctl output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
+.sse { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }
+.sse .big { font-size: 2.3rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--red); }
+.sse .tag { color: var(--muted); }
+.best { color: var(--green); font-variant-numeric: tabular-nums; margin: 0; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: center; }
+tfoot td { font-weight: 700; border-bottom: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--blue); background: var(--panel);
+  color: var(--blue); cursor: pointer; min-height: 40px; }
+button.primary { background: var(--blue); color: var(--bg); }
+button:disabled { opacity: 0.45; cursor: default; }
+#gate[hidden] { display: none; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 480px) { .minis { grid-template-columns: minmax(0, 1fr); } }
+.note { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
+#reveal[hidden] { display: none; }
+.work { font-variant-numeric: tabular-nums; }
+.work p { margin: 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+.legend .l1 { color: var(--blue); } .legend .l2 { color: var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ตัวเลื่อนกำลังสองน้อยที่สุด (Least-Squares Sliders)</h1>
+  <p class="lead">จุดข้อมูลสี่จุดและเส้นตรง <em>ŷ = mx + b</em> เลื่อนตัวเลื่อน (sliders) ของ <em>m</em> และ <em>b</em> ส่วนของเส้นตรงสีแดงคือค่าคลาดเคลื่อนจากการประมาณ (residual) และ SSE คือผลรวมกำลังสองของค่าคลาดเคลื่อน (sum of squared errors) ลองทำให้ SSE น้อยที่สุดเท่าที่ทำได้</p>
+
+  <div class="grid">
+    <section class="card" aria-label="แผนภาพการกระจายกับเส้นตรงและค่าคลาดเคลื่อน">
+      <svg id="plot" viewBox="0 0 520 400" role="img" aria-label="แผนภาพการกระจายของจุดข้อมูลสี่จุดกับเส้นตรงและค่าคลาดเคลื่อน"></svg>
+      <div class="legend"><span class="l1">เส้นตรง ŷ = mx + b</span><span class="l2">ค่าคลาดเคลื่อน (residual)</span></div>
+    </section>
+
+    <div>
+      <section class="card" aria-label="ตัวควบคุม">
+        <h2>เลื่อนเส้นตรง</h2>
+        <div class="ctl"><label for="m">m</label><input id="m" type="range" min="0" max="3" step="0.05" value="1"><output id="mOut" for="m"></output></div>
+        <div class="ctl"><label for="b">b</label><input id="b" type="range" min="-1" max="3" step="0.05" value="1"><output id="bOut" for="b"></output></div>
+        <div class="sse"><span class="big" id="sse"></span><span class="tag">SSE</span></div>
+        <p class="best" id="best"></p>
+        <div class="row">
+          <button type="button" id="reset">เริ่มใหม่</button>
+          <button type="button" class="primary" id="show" disabled aria-describedby="gate">แสดงคำตอบ</button>
+        </div>
+        <p class="note" id="gate">ปุ่มแสดงคำตอบจะใช้ได้หลังจากเลื่อนตัวเลื่อนทั้งสองแล้ว</p>
+      </section>
+
+      <section class="card" aria-label="ตารางค่าคลาดเคลื่อน">
+        <h2>ค่าคลาดเคลื่อน (residual) e = y − ŷ</h2>
+        <table>
+          <thead><tr><th scope="col">จุด</th><th scope="col">x</th><th scope="col">y</th><th scope="col">ŷ</th><th scope="col">e</th><th scope="col">e²</th></tr></thead>
+          <tbody id="rows"></tbody>
+          <tfoot><tr><td colspan="4">ผลรวม</td><td id="sumE"></td><td id="sumE2"></td></tr></tfoot>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <section class="card" aria-label="SSE เมื่อเลื่อนค่าเดียว" style="margin-top:16px">
+    <h2>SSE เปลี่ยนไปอย่างไรเมื่อเลื่อนค่าเดียว</h2>
+    <div class="minis">
+      <svg id="miniM" viewBox="0 0 300 170" role="img" aria-label="กราฟของ SSE เทียบกับ m เมื่อ b คงที่"></svg>
+      <svg id="miniB" viewBox="0 0 300 170" role="img" aria-label="กราฟของ SSE เทียบกับ b เมื่อ m คงที่"></svg>
+    </div>
+    <p class="note">กราฟแต่ละรูปเปลี่ยนค่าเดียว และให้อีกค่าหนึ่งคงที่ตามตัวเลื่อน จุดสีแดงคือเส้นตรงปัจจุบัน</p>
+  </section>
+
+  <section class="card" id="reveal" hidden aria-label="ค่าของเส้นตรงกำลังสองน้อยที่สุดจากผลรวม">
+    <h2>เส้นตรงกำลังสองน้อยที่สุด (least-squares line) จากผลรวม</h2>
+    <div class="work" id="work"></div>
+    <p class="note">ผลรวมของค่าคลาดเคลื่อนอาจเป็น 0 แม้เส้นตรงจะไม่เหมาะกับข้อมูล ผลรวมของค่าคลาดเคลื่อนเพียงอย่างเดียวจึงใช้บอกไม่ได้ว่าเส้นตรงเหมาะกับข้อมูลหรือไม่ วิธีกำลังสองน้อยที่สุดจึงเปรียบเทียบเส้นตรงด้วยผลรวมกำลังสองของค่าคลาดเคลื่อน</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  var DATA = [[1, 2], [2, 3], [3, 5], [4, 6]];
+  var N = DATA.length;
+  var NS = "http://www.w3.org/2000/svg";
+
+  function sse(m, b) {
+    var s = 0;
+    DATA.forEach(function (p) { var e = p[1] - (m * p[0] + b); s += e * e; });
+    return s;
+  }
+  function sums() {
+    var sx = 0, sy = 0, sxy = 0, sxx = 0;
+    DATA.forEach(function (p) { sx += p[0]; sy += p[1]; sxy += p[0] * p[1]; sxx += p[0] * p[0]; });
+    return { n: N, sx: sx, sy: sy, sxy: sxy, sxx: sxx };
+  }
+  function lsq() {
+    var s = sums();
+    var m = (s.n * s.sxy - s.sx * s.sy) / (s.n * s.sxx - s.sx * s.sx);
+    var b = (s.sy - m * s.sx) / s.n;
+    return { m: m, b: b };
+  }
+  function f(x, d) { return (Math.abs(x) < 0.5 * Math.pow(10, -d) ? 0 : x).toFixed(d); }
+  function minus(s) { return s.replace("-", "−"); }
+
+  function el(name, attrs, text) {
+    var e = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* main plot */
+  var PW = 520, PH = 400, L = 46, R = 14, T = 14, B = 40;
+  var XMIN = 0, XMAX = 5, YMIN = 0, YMAX = 7;
+  function X(x) { return L + (x - XMIN) / (XMAX - XMIN) * (PW - L - R); }
+  function Y(y) { return PH - B - (y - YMIN) / (YMAX - YMIN) * (PH - T - B); }
+
+  function drawPlot(m, b) {
+    var svg = $("plot"); svg.textContent = "";
+    var x, y;
+    for (x = 0; x <= 5; x++) {
+      svg.appendChild(el("line", { x1: X(x), y1: Y(YMIN), x2: X(x), y2: Y(YMAX), stroke: "var(--grid)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: X(x), y: PH - B + 18, "text-anchor": "middle" }, x));
+    }
+    for (y = 0; y <= 7; y++) {
+      svg.appendChild(el("line", { x1: X(XMIN), y1: Y(y), x2: X(XMAX), y2: Y(y), stroke: "var(--grid)", "stroke-width": 1 }));
+      svg.appendChild(el("text", { x: L - 8, y: Y(y) + 4, "text-anchor": "end" }, y));
+    }
+    svg.appendChild(el("text", { x: (L + PW - R) / 2, y: PH - 6, "text-anchor": "middle" }, "x"));
+    svg.appendChild(el("text", { x: 14, y: (T + PH - B) / 2, "text-anchor": "middle", transform: "rotate(-90 14 " + ((T + PH - B) / 2) + ")" }, "y"));
+    /* the line, clipped to the plot area */
+    var x1 = XMIN, x2 = XMAX, y1 = m * x1 + b, y2 = m * x2 + b;
+    var clip = "plotclip";
+    var defs = el("defs"); var cp = el("clipPath", { id: clip });
+    cp.appendChild(el("rect", { x: L, y: T, width: PW - L - R, height: PH - T - B })); defs.appendChild(cp); svg.appendChild(defs);
+    svg.appendChild(el("line", { x1: X(x1), y1: Y(y1), x2: X(x2), y2: Y(y2), stroke: "var(--blue)", "stroke-width": 3, "clip-path": "url(#" + clip + ")" }));
+    /* residuals */
+    DATA.forEach(function (p) {
+      svg.appendChild(el("line", { x1: X(p[0]), y1: Y(p[1]), x2: X(p[0]), y2: Y(m * p[0] + b), stroke: "var(--red)", "stroke-width": 3, "clip-path": "url(#" + clip + ")" }));
+    });
+    DATA.forEach(function (p, i) {
+      svg.appendChild(el("circle", { cx: X(p[0]), cy: Y(p[1]), r: 6, fill: "var(--ink)" }));
+      svg.appendChild(el("text", { x: X(p[0]) + 10, y: Y(p[1]) - 10, class: "plabel" }, "(" + p[0] + ", " + p[1] + ")"));
+    });
+  }
+
+  /* mini charts: SSE against one value */
+  function drawMini(id, lo, hi, fn, cur, label) {
+    var svg = $(id); svg.textContent = "";
+    var W = 300, H = 170, l = 38, r = 10, t = 28, bt = 32, CAP = 12;
+    function xx(v) { return l + (v - lo) / (hi - lo) * (W - l - r); }
+    function yy(v) { return H - bt - Math.min(v, CAP) / CAP * (H - t - bt); }
+    var v;
+    for (v = 0; v <= CAP; v += 4) {
+      svg.appendChild(el("line", { x1: l, y1: yy(v), x2: W - r, y2: yy(v), stroke: "var(--grid)" }));
+      svg.appendChild(el("text", { x: l - 6, y: yy(v) + 4, "text-anchor": "end" }, v));
+    }
+    var t0 = Math.ceil(lo);
+    for (v = t0; v <= hi; v += 1) {
+      svg.appendChild(el("text", { x: xx(v), y: H - bt + 16, "text-anchor": "middle" }, minus(String(v))));
+    }
+    svg.appendChild(el("text", { x: (l + W - r) / 2, y: H - 4, "text-anchor": "middle" }, label));
+    svg.appendChild(el("text", { x: l, y: 14, "text-anchor": "middle" }, "SSE"));
+    var seg = [], k, steps = 160;
+    function flush() { if (seg.length > 1) svg.appendChild(el("polyline", { points: seg.join(" "), fill: "none", stroke: "var(--blue)", "stroke-width": 2.5 })); seg = []; }
+    for (k = 0; k <= steps; k++) {
+      var a = lo + (hi - lo) * k / steps, val = fn(a);
+      if (val <= CAP) seg.push(xx(a).toFixed(1) + "," + yy(val).toFixed(1)); else flush();
+    }
+    flush();
+    svg.appendChild(el("circle", { cx: xx(cur), cy: yy(fn(cur)), r: 6, fill: "var(--red)" }));
+  }
+
+  var best = null;
+  function update() {
+    var m = parseFloat($("m").value), b = parseFloat($("b").value);
+    var s = sse(m, b);
+    $("mOut").textContent = minus(f(m, 2)); $("bOut").textContent = minus(f(b, 2));
+    $("sse").textContent = f(s, 3);
+    if (best === null || s < best.s - 1e-9) best = { s: s, m: m, b: b };
+    $("best").textContent = "SSE น้อยที่สุดที่ได้: " + f(best.s, 3) + "  (m = " + minus(f(best.m, 2)) + ", b = " + minus(f(best.b, 2)) + ")";
+    drawPlot(m, b);
+    var rows = "", se = 0, se2 = 0;
+    DATA.forEach(function (p, i) {
+      var yh = m * p[0] + b, e = p[1] - yh; se += e; se2 += e * e;
+      rows += "<tr><td>" + (i + 1) + "</td><td>" + p[0] + "</td><td>" + p[1] + "</td><td>" + minus(f(yh, 2)) + "</td><td>" + minus(f(e, 2)) + "</td><td>" + f(e * e, 3) + "</td></tr>";
+    });
+    $("rows").innerHTML = rows; $("sumE").textContent = minus(f(se, 2)); $("sumE2").textContent = f(se2, 3);
+    drawMini("miniM", 0, 3, function (v) { return sse(v, b); }, m, "m  (b คงที่ที่ " + minus(f(b, 2)) + ")");
+    drawMini("miniB", -1, 3, function (v) { return sse(m, v); }, b, "b  (m คงที่ที่ " + minus(f(m, 2)) + ")");
+  }
+
+  function showWork() {
+    var s = sums(), q = lsq(), w = $("work");
+    w.innerHTML =
+      "<p>n = " + s.n + ", &Sigma;x = " + s.sx + ", &Sigma;y = " + s.sy + ", &Sigma;xy = " + s.sxy + ", &Sigma;x&sup2; = " + s.sxx + "</p>" +
+      "<p>m = (n&Sigma;xy &minus; &Sigma;x&Sigma;y) / (n&Sigma;x&sup2; &minus; (&Sigma;x)&sup2;) = (" + s.n + "&middot;" + s.sxy + " &minus; " + s.sx + "&middot;" + s.sy + ") / (" + s.n + "&middot;" + s.sxx + " &minus; " + s.sx + "&sup2;) = " + f(q.m, 2) + "</p>" +
+      "<p>b = (&Sigma;y &minus; m&Sigma;x) / n = (" + s.sy + " &minus; " + f(q.m, 2) + "&middot;" + s.sx + ") / " + s.n + " = " + f(q.b, 2) + "</p>" +
+      "<p>SSE ของเส้นตรงนี้ = " + f(sse(q.m, q.b), 3) + " ไม่มีเส้นตรงอื่นที่ให้ SSE น้อยกว่านี้สำหรับจุดทั้งสี่</p>";
+    $("reveal").hidden = false;
+    $("m").value = q.m; $("b").value = q.b; update();
+  }
+
+  /* the answer button opens only after both sliders have been moved */
+  var moved = { m: false, b: false };
+  function gate() {
+    var open = moved.m && moved.b;
+    $("show").disabled = !open;
+    $("gate").hidden = open;
+  }
+  ["m", "b"].forEach(function (k) {
+    $(k).addEventListener("input", function () { moved[k] = true; gate(); update(); });
+  });
+  $("reset").addEventListener("click", function () { $("m").value = 1; $("b").value = 1; best = null; $("reveal").hidden = true; moved.m = moved.b = false; gate(); update(); });
+  $("show").addEventListener("click", showWork);
+  $("m").value = 1; $("b").value = 1;  /* a reloaded page may keep old slider positions */
+  update();
+})();
+</script>
+</body>
+</html>

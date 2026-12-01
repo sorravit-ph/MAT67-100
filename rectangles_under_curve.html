@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ผลรวมของพื้นที่สี่เหลี่ยมผืนผ้าใต้เส้นโค้ง (Rectangles under a Curve)</title>
+<style>
+/* Plan: a quiet instrument panel. Plot left, controls and numbers right, stacked on phones.
+   Tokens: paper, ink, line grid, blue data/line, red residuals, green for the smallest SSE reached. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #5d6679; --grid: #dde1e8;
+  --blue: #1f5fbf; --red: #c43b31; --green: #1d7a46; --soft: #eaf0fa;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181f; --panel: #1c222c; --ink: #e8ebf1; --muted: #9aa4b6; --grid: #323b4a;
+    --blue: #7db0ff; --red: #ff8a80; --green: #6fd39b; --soft: #243247; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --panel: #1c222c; --ink: #e8ebf1; --muted: #9aa4b6; --grid: #323b4a;
+  --blue: #7db0ff; --red: #ff8a80; --green: #6fd39b; --soft: #243247; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
+body { padding: 20px 16px 32px; line-height: 1.45; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; text-wrap: balance; }
+p.lead { margin: 0 0 16px; color: var(--muted); max-width: 70ch; }
+.grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; }
+.card + .card { margin-top: 16px; }
+h2 { font-size: 1rem; margin: 0 0 8px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 12px; font-family: var(--font); }
+svg text.plabel { fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.ctl { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 4.2rem; gap: 10px; align-items: center; margin: 10px 0; }
+.ctl label { font-weight: 600; }
+.ctl output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--blue); min-height: 28px; }
+.sse { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 6px 0 2px; }
+.sse .big { font-size: 2.3rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--red); }
+.sse .tag { color: var(--muted); }
+.best { color: var(--green); font-variant-numeric: tabular-nums; margin: 0; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: center; }
+tfoot td { font-weight: 700; border-bottom: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--blue); background: var(--panel);
+  color: var(--blue); cursor: pointer; min-height: 40px; }
+button.primary { background: var(--blue); color: var(--bg); }
+button:disabled { opacity: 0.45; cursor: default; }
+#gate[hidden] { display: none; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 480px) { .minis { grid-template-columns: minmax(0, 1fr); } }
+.note { color: var(--muted); font-size: 0.9rem; margin: 6px 0 0; }
+#reveal[hidden] { display: none; }
+.work { font-variant-numeric: tabular-nums; }
+.work p { margin: 4px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 0; font-size: 0.9rem; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: currentColor; }
+.legend .l1 { color: var(--blue); } .legend .l2 { color: var(--red); }
+.ctl1 { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 4.6rem; gap: 10px; align-items: center; margin: 10px 0; }
+.ctl1 label { font-weight: 600; } .ctl1 output { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.row button { min-width: 3.6rem; }
+button[aria-pressed="true"] { background: var(--blue); color: var(--bg); }
+input[type=text] { font: inherit; width: 8rem; padding: 8px 10px; min-height: 40px; border-radius: 8px; border: 1px solid var(--muted); background: var(--panel); color: var(--ink); }
+input[type=text]:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.ask { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 10px; }
+.ask label { display: block; font-weight: 600; margin-bottom: 6px; }
+.tablewrap { overflow-x: auto; }
+td:first-child, th:first-child { text-align: right; }
+.legend .l3 { color: var(--green); }
+@media (max-width: 480px) { svg text { font-size: 18px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>ผลรวมของพื้นที่สี่เหลี่ยมผืนผ้าใต้เส้นโค้ง (Rectangles under a Curve)</h1>
+  <p class="lead">ประมาณพื้นที่ใต้กราฟของ <em>y</em> = 0.5<em>x</em>² + 1 จาก <em>x</em> = 0 ถึง <em>x</em> = 4 ด้วยรูปสี่เหลี่ยมผืนผ้า <em>n</em> รูปที่กว้างเท่ากัน เพิ่มค่า <em>n</em> แล้วสังเกตรูปและผลรวมของพื้นที่ ลองทั้งแบบที่ใช้ความสูงที่ปลายขวาและปลายซ้าย เริ่มจาก <em>n</em> = 4 ที่ปลายขวา แล้วคิดว่าค่าประมาณนี้มากกว่าหรือน้อยกว่าพื้นที่จริง เพราะเหตุใด</p>
+  <div class="grid">
+    <section class="card" aria-label="กราฟและรูปสี่เหลี่ยมผืนผ้า">
+      <svg id="plot" viewBox="0 0 520 430" role="img" aria-label="กราฟของ y เท่ากับ 0.5 x กำลังสอง บวก 1 กับรูปสี่เหลี่ยมผืนผ้าใต้กราฟ"></svg>
+      <div class="legend"><span class="l1">รูปสี่เหลี่ยมผืนผ้า</span></div>
+    </section>
+    <div>
+      <section class="card" aria-label="ตัวควบคุม">
+        <h2>จำนวนรูปสี่เหลี่ยม n</h2>
+        <div class="ctl1"><label for="n">n</label><input id="n" type="range" min="0" max="7" step="1" value="1"><output id="nOut" for="n"></output></div>
+        <div class="row" id="presets" role="group" aria-label="ค่า n"></div>
+        <h2 style="margin-top:14px">ความสูงของแต่ละรูปวัดที่</h2>
+        <div class="row" role="group" aria-label="ปลายที่ใช้วัดความสูง" style="margin-top:0">
+          <button type="button" id="right" aria-pressed="true">ปลายขวา (right end)</button>
+          <button type="button" id="left" aria-pressed="false">ปลายซ้าย (left end)</button>
+        </div>
+        <p class="work" id="formula" style="margin:12px 0 0"></p>
+        <div class="sse"><span class="big" id="sum"></span><span class="tag">ผลรวมของพื้นที่ (ค่าประมาณ)</span></div>
+        <div class="ask">
+          <label for="guess">คำทำนาย: เมื่อ n มากขึ้นเรื่อย ๆ ผลรวมเข้าใกล้ค่าใด</label>
+          <input id="guess" type="text" inputmode="decimal" autocomplete="off">
+        </div>
+        <div class="row">
+          <button type="button" id="reset">เริ่มใหม่</button>
+          <button type="button" class="primary" id="show" disabled aria-describedby="gate">แสดงคำตอบ</button>
+        </div>
+        <p class="note" id="gate">ปุ่มแสดงคำตอบจะใช้ได้เมื่อได้ลองค่า n ≥ 50 ทั้งปลายขวาและปลายซ้าย และเขียนคำทำนายเป็นตัวเลขแล้ว</p>
+      </section>
+      <section class="card" aria-label="ตารางค่าที่ลองแล้ว">
+        <h2>ค่าที่ลองแล้ว</h2>
+        <div class="tablewrap"><table>
+          <thead><tr><th scope="col">n</th><th scope="col">ความกว้าง Δx</th><th scope="col">ปลายขวา</th><th scope="col">ปลายซ้าย</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table></div>
+      </section>
+    </div>
+  </div>
+  <section class="card" id="reveal" hidden aria-label="คำตอบ" style="margin-top:16px">
+    <h2>ปริพันธ์จำกัดเขต (definite integral)</h2>
+    <div class="work" id="work"></div>
+    <p class="note">ในหัวข้อนี้เราจะคำนวณค่านี้ได้โดยตรงด้วยทฤษฎีบทหลักมูลของแคลคูลัส (Fundamental Theorem of Calculus)</p>
+  </section>
+</main>
+<script>
+(function () {
+  var NS = "http://www.w3.org/2000/svg";
+  var $ = function (id) { return document.getElementById(id); };
+  function el(name, attrs, text) {
+    var e = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function minus(s) { return String(s).replace(/-/g, "−"); }
+  function num(v, d) { var s = v.toFixed(d); if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, ""); return s === "-0" ? "0" : s; }
+  function axes(svg, o) {
+    var v;
+    for (v = o.xt0; v <= o.xmax + 1e-9; v += o.xstep) {
+      svg.appendChild(el("line", { x1: o.X(v), y1: o.Y(o.ymin), x2: o.X(v), y2: o.Y(o.ymax), stroke: "var(--grid)" }));
+      svg.appendChild(el("text", { x: o.X(v), y: o.Y(o.ymin) + 18, "text-anchor": "middle" }, minus(num(v, 1))));
+    }
+    for (v = o.yt0; v <= o.ymax + 1e-9; v += o.ystep) {
+      svg.appendChild(el("line", { x1: o.X(o.xmin), y1: o.Y(v), x2: o.X(o.xmax), y2: o.Y(v), stroke: "var(--grid)" }));
+      svg.appendChild(el("text", { x: o.X(o.xmin) - 8, y: o.Y(v) + 4, "text-anchor": "end" }, minus(num(v, 1))));
+    }
+    if (o.ymin < 0) svg.appendChild(el("line", { x1: o.X(o.xmin), y1: o.Y(0), x2: o.X(o.xmax), y2: o.Y(0), stroke: "var(--muted)" }));
+    svg.appendChild(el("text", { x: o.X(o.xmax), y: o.Y(o.ymin) + 34, "text-anchor": "end" }, "x"));
+    svg.appendChild(el("text", { x: 10, y: o.Y(o.ymax) + 4 }, "y"));
+  }
+  function curve(svg, o, fn, a, b) {
+    var pts = [], k;
+    for (k = 0; k <= 200; k++) { var x = a + (b - a) * k / 200; pts.push(o.X(x).toFixed(1) + "," + o.Y(fn(x)).toFixed(1)); }
+    svg.appendChild(el("polyline", { points: pts.join(" "), fill: "none", stroke: "var(--ink)", "stroke-width": 2.5 }));
+  }
+  var timer = null;
+  function settle(fn) { clearTimeout(timer); timer = setTimeout(fn, 500); }
+  function guessLine() {
+    var t = $("guess").value.trim(), v = readNumber(t);
+    return t === "" || v === null ? "" : "<p>คำทำนายของคุณ: " + minus(num(v, 4)) + "</p>";
+  }
+  function readNumber(s) {
+    s = s.trim().replace(/−/g, "-").replace(/,/g, ".");
+    var q = s.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+    if (q) { var d = parseFloat(q[2]); return d ? parseFloat(q[1]) / d : null; }
+    return /^-?(\d+(\.\d*)?|\.\d+)$/.test(s) ? parseFloat(s) : null;
+  }
+  var NS_ = [2, 4, 8, 10, 20, 50, 100, 500];
+  var O = { xmin: 0, xmax: 4.4, ymin: 0, ymax: 10.8, xt0: 0, xstep: 1, yt0: 0, ystep: 1 };
+  O.X = function (x) { return 40 + (x - O.xmin) / (O.xmax - O.xmin) * 464; };
+  O.Y = function (y) { return 394 - (y - O.ymin) / (O.ymax - O.ymin) * 378; };
+  function f(x) { return 0.5 * x * x + 1; }
+  function total(n, side) {
+    var dx = 4 / n, s = 0, i;
+    for (i = 0; i < n; i++) s += f((i + (side === "right" ? 1 : 0)) * dx) * dx;
+    return s;
+  }
+  var side = "right", seen = {};
+  function n() { return NS_[parseInt($("n").value, 10)]; }
+  function draw(k) {
+    var svg = $("plot"); svg.textContent = ""; axes(svg, O);
+    var dx = 4 / k, i;
+    for (i = 0; i < k; i++) {
+      var x = i * dx, hgt = f(side === "right" ? x + dx : x);
+      svg.appendChild(el("rect", { x: O.X(x), y: O.Y(hgt), width: O.X(x + dx) - O.X(x), height: O.Y(0) - O.Y(hgt),
+        fill: "var(--blue)", "fill-opacity": 0.22, stroke: "var(--blue)", "stroke-width": k <= 50 ? 1.5 : 0 }));
+    }
+    if (k <= 10) for (i = 0; i < k; i++) {
+      var xs = (i + (side === "right" ? 1 : 0)) * dx;
+      svg.appendChild(el("circle", { cx: O.X(xs), cy: O.Y(f(xs)), r: 4.5, fill: "var(--red)" }));
+    }
+    curve(svg, O, f, 0, 4.12);
+  }
+  function update() {
+    var k = n();
+    $("nOut").textContent = k;
+    $("formula").textContent = "Δx = 4/" + k + " = " + num(4 / k, 3) + "  ผลรวม = ผลบวกของ (ความสูง × Δx) จำนวน " + k + " พจน์";
+    $("sum").textContent = total(k, side).toFixed(3);
+    Array.prototype.forEach.call($("presets").children, function (b) { b.setAttribute("aria-pressed", String(+b.dataset.i === +$("n").value)); });
+    $("right").setAttribute("aria-pressed", String(side === "right"));
+    $("left").setAttribute("aria-pressed", String(side === "left"));
+    draw(k);
+  }
+  function record() {
+    var k = n(); seen[k] = seen[k] || {}; seen[k][side] = true;
+    $("rows").innerHTML = NS_.filter(function (v) { return seen[v]; }).map(function (v) {
+      return "<tr><td>" + v + "</td><td>" + num(4 / v, 3) + "</td><td>" + (seen[v].right ? total(v, "right").toFixed(3) : "–") + "</td><td>" + (seen[v].left ? total(v, "left").toFixed(3) : "–") + "</td></tr>";
+    }).join("");
+    gate();
+  }
+  function gate() {
+    var big = function (s) { return NS_.some(function (v) { return v >= 50 && seen[v] && seen[v][s]; }); };
+    var open = big("right") && big("left") && readNumber($("guess").value) !== null;
+    $("show").disabled = !open; $("gate").hidden = open;
+  }
+  NS_.forEach(function (v, i) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = v; b.dataset.i = i;
+    b.addEventListener("click", function () { $("n").value = i; update(); record(); });
+    $("presets").appendChild(b);
+  });
+  $("n").addEventListener("input", function () { update(); settle(record); });
+  $("n").addEventListener("change", record);
+  ["right", "left"].forEach(function (s) { $(s).addEventListener("click", function () { side = s; update(); record(); }); });
+  $("guess").addEventListener("input", gate);
+  $("show").addEventListener("click", function () {
+    $("reveal").hidden = false; $("guess").readOnly = true;
+    $("work").innerHTML =
+      "<p>เมื่อ n &rarr; &infin; ผลรวมจากปลายขวาและจากปลายซ้ายเข้าใกล้ค่าเดียวกัน:</p>" +
+      "<p>&int;<sub>0</sub><sup>4</sup> (0.5x&sup2; + 1) dx = 44/3 &asymp; 14.667</p>" +
+      guessLine() +
+      "<p>กราฟนี้เพิ่มขึ้นตลอดช่วง ผลรวมจากปลายซ้ายจึงน้อยกว่าพื้นที่จริง และผลรวมจากปลายขวาจึงมากกว่าพื้นที่จริง</p>";
+  });
+  $("reset").addEventListener("click", function () {
+    seen = {}; side = "right"; $("n").value = 1; $("guess").value = ""; $("guess").readOnly = false; $("reveal").hidden = true; update(); record();
+  });
+  $("n").value = 1; $("guess").value = "";
+  update(); record();
+})();
+</script>
+</body>
+</html>
